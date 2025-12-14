@@ -420,16 +420,46 @@ class ZImageControlCheckpointModel(ModelLoader):
                     control_block_indices.add(int(parts[1]))
         num_control_blocks = len(control_block_indices) if control_block_indices else 6
 
+        # Determine number of refiner layers from state dict
+        refiner_indices: set[int] = set()
+        for key in sd.keys():
+            if key.startswith("control_noise_refiner."):
+                parts = key.split(".")
+                if len(parts) > 1 and parts[1].isdigit():
+                    refiner_indices.add(int(parts[1]))
+        n_refiner_layers = len(refiner_indices) if refiner_indices else 2
+
+        # Determine control_in_dim from embedder weight shape
+        # control_in_dim = weight.shape[1] / (f_patch_size * patch_size * patch_size)
+        # For patch_size=2, f_patch_size=1: control_in_dim = weight.shape[1] / 4
+        control_in_dim = 16  # Default for V1
+        embedder_key = "control_all_x_embedder.2-1.weight"
+        if embedder_key in sd:
+            weight_shape = sd[embedder_key].shape
+            # weight_shape[1] = f_patch_size * patch_size * patch_size * control_in_dim
+            control_in_dim = weight_shape[1] // 4  # 4 = 1 * 2 * 2
+
+        # Log detected configuration for debugging
+        from invokeai.backend.util.logging import InvokeAILogger
+
+        logger = InvokeAILogger.get_logger(self.__class__.__name__)
+        version = "V2.0" if control_in_dim > 16 else "V1"
+        logger.info(
+            f"Z-Image ControlNet detected: {version} "
+            f"(control_in_dim={control_in_dim}, num_control_blocks={num_control_blocks}, "
+            f"n_refiner_layers={n_refiner_layers})"
+        )
+
         # Create an empty control adapter
         dim = 3840
         with accelerate.init_empty_weights():
             model = ZImageControlAdapter(
                 num_control_blocks=num_control_blocks,
-                control_in_dim=16,
+                control_in_dim=control_in_dim,
                 all_patch_size=(2,),
                 all_f_patch_size=(1,),
                 dim=dim,
-                n_refiner_layers=2,
+                n_refiner_layers=n_refiner_layers,
                 n_heads=30,
                 n_kv_heads=30,
                 norm_eps=1e-05,
