@@ -289,12 +289,12 @@ export const isRefinerMainModelModelConfig = (config: AnyModelConfig): config is
   return config.type === 'main' && config.base === 'sdxl-refiner';
 };
 
-export const isFluxFillMainModelModelConfig = (config: AnyModelConfig): config is FLUXModelConfig => {
-  return config.type === 'main' && config.base === 'flux' && config.variant === 'dev_fill';
+export const isFluxDevMainModelConfig = (config: AnyModelConfig): config is MainModelConfig => {
+  return config.type === 'main' && config.base === 'flux' && config.variant === 'dev';
 };
 
-export const isFluxDevMainModelConfig = (config: AnyModelConfig): config is FLUXModelConfig => {
-  return config.type === 'main' && config.base === 'flux' && config.variant === 'dev';
+export const isFluxFillMainModelModelConfig = (config: AnyModelConfig): config is MainModelConfig => {
+  return config.type === 'main' && config.base === 'flux' && config.variant === 'dev_fill';
 };
 
 export const isZImageDiffusersMainModelConfig = (config: AnyModelConfig): config is MainModelConfig => {
