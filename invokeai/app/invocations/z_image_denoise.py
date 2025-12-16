@@ -14,11 +14,9 @@ from invokeai.app.invocations.fields import (
     Input,
     InputField,
     LatentsField,
-    WithBoard,
-    WithMetadata,
     ZImageConditioningField,
 )
-from invokeai.app.invocations.model import LoRAField, TransformerField
+from invokeai.app.invocations.model import TransformerField
 from invokeai.app.invocations.primitives import LatentsOutput
 from invokeai.app.services.shared.invocation_context import InvocationContext
 from invokeai.backend.model_manager.taxonomy import BaseModelType, ModelFormat
@@ -39,14 +37,11 @@ from invokeai.backend.z_image.z_image_transformer_patch import patch_transformer
     title="Denoise - Z-Image",
     tags=["image", "z-image"],
     category="image",
-    version="1.2.0",
+    version="1.1.0",
     classification=Classification.Prototype,
 )
-class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
-    """Run the denoising process with a Z-Image model.
-
-    Supports regional prompting by connecting multiple conditioning inputs with masks.
-    """
+class ZImageDenoiseInvocation(BaseInvocation):
+    """Run the denoising process with a Z-Image model."""
 
     # If latents is provided, this means we are doing image-to-image.
     latents: Optional[LatentsField] = InputField(
@@ -167,8 +162,10 @@ class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
         seed: int,
     ) -> torch.Tensor:
         """Generate initial noise tensor."""
+        # Generate noise as float32 on CPU for maximum compatibility,
+        # then cast to target dtype/device
         rand_device = "cpu"
-        rand_dtype = torch.float16
+        rand_dtype = torch.float32
 
         return torch.randn(
             batch_size,
@@ -224,8 +221,8 @@ class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
         return sigmas
 
     def _run_diffusion(self, context: InvocationContext) -> torch.Tensor:
-        inference_dtype = torch.bfloat16
         device = TorchDevice.choose_torch_device()
+        inference_dtype = TorchDevice.choose_bfloat16_safe_dtype(device)
 
         transformer_info = context.models.load(self.transformer.transformer)
 
@@ -324,7 +321,8 @@ class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
         inpaint_mask = self._prep_inpaint_mask(context, latents)
         inpaint_extension: RectifiedFlowInpaintExtension | None = None
         if inpaint_mask is not None:
-            assert init_latents is not None
+            if init_latents is None:
+                raise ValueError("Initial latents are required when using an inpaint mask (image-to-image inpainting)")
             inpaint_extension = RectifiedFlowInpaintExtension(
                 init_latents=init_latents,
                 inpaint_mask=inpaint_mask,
@@ -352,7 +350,7 @@ class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
             # Determine if the model is quantized.
             # If the model is quantized, then we need to apply the LoRA weights as sidecar layers. This results in
             # slower inference than direct patching, but is agnostic to the quantization format.
-            if transformer_config.format in [ModelFormat.Diffusers]:
+            if transformer_config.format in [ModelFormat.Diffusers, ModelFormat.Checkpoint]:
                 model_is_quantized = False
             elif transformer_config.format in [ModelFormat.GGUFQuantized]:
                 model_is_quantized = True
@@ -456,6 +454,10 @@ class ZImageDenoiseInvocation(BaseInvocation, WithMetadata, WithBoard):
         """Iterate over LoRA models to apply to the transformer."""
         for lora in self.transformer.loras:
             lora_info = context.models.load(lora.lora)
-            assert isinstance(lora_info.model, ModelPatchRaw)
+            if not isinstance(lora_info.model, ModelPatchRaw):
+                raise TypeError(
+                    f"Expected ModelPatchRaw for LoRA '{lora.lora.key}', got {type(lora_info.model).__name__}. "
+                    "The LoRA model may be corrupted or incompatible."
+                )
             yield (lora_info.model, lora.weight)
             del lora_info
