@@ -100,7 +100,7 @@ const HotkeysModal = ({ children }: HotkeysModalProps) => {
           <ModalBody display="flex" flexDir="column" gap={4}>
             <InputGroup>
               <Input ref={inputRef} placeholder={t('hotkeys.searchHotkeys')} value={hotkeyFilter} onChange={onChange} />
-              {hotkeyFilter.length && (
+              {hotkeyFilter.length > 0 ? (
                 <InputRightElement h="full" pe={2}>
                   <IconButton
                     onClick={clearHotkeyFilter}
@@ -111,7 +111,7 @@ const HotkeysModal = ({ children }: HotkeysModalProps) => {
                     icon={<PiXBold />}
                   />
                 </InputRightElement>
-              )}
+              ) : null}
             </InputGroup>
 
             <ScrollableContent>
